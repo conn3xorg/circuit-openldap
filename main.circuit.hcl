@@ -21,6 +21,13 @@ data "conn3x_host" "facts" {
       error_message = "Host ${each.key} runs ${self.os_id}, from the ${self.os_family} family. This circuit supports the Debian and Red Hat families."
     }
 
+    # How slapd starts is known for Debian's and Ubuntu's packages, so a
+    # Debian derivative such as Linux Mint stops here.
+    postcondition {
+      condition     = self.os_family != "debian" || contains(["debian", "ubuntu"], self.os_id)
+      error_message = "Host ${each.key} runs ${self.os_id}, a Debian derivative. This circuit knows how Debian's and Ubuntu's slapd packages start, so it supports Debian and Ubuntu only."
+    }
+
     postcondition {
       condition     = try(each.value.os, self.os_id) == self.os_id
       error_message = "Host ${each.key} is ${self.os_id}, not the ${try(each.value.os, "")} its os says."
@@ -30,9 +37,10 @@ data "conn3x_host" "facts" {
 
 locals {
   # A host object's os stands in for the facts of a host created in the
-  # same plan, which can't be read until it exists.
+  # same plan, which can't be read until it exists. Otherwise os_family,
+  # not os_id, picks the branch.
   os     = { for name, h in var.hosts : name => try(h.os, data.conn3x_host.facts[name].os_id) }
-  debian = { for name, o in local.os : name => contains(["debian", "ubuntu"], o) }
+  debian = { for name, h in var.hosts : name => try(contains(["debian", "ubuntu"], h.os), data.conn3x_host.facts[name].os_family == "debian") }
 
   # Debian 13 ships a native unit for slapd; Debian 12 and Ubuntu don't.
   init_script = { for name, o in local.os : name => o == "ubuntu" || (o == "debian" && data.conn3x_host.facts[name].os_version == "12") }
